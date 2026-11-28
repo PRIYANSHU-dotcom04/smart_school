@@ -1,0 +1,124 @@
+#include <ESP8266WiFi.h>
+#include <PubSubClient.h>
+
+// ==================== CHANGE THESE FOR EACH DEVICE ====================
+const char* device_id   = "140670";          // MongoDB wala device_id
+const char* hardware_id = "Fan1";
+const char* room_id     = "517950";          // Real room_id
+const char* building_id = "874013";          // Real building_id
+const char* floor_id    = "693937";          // Real floor_id
+// ======================================================================
+
+#define relay D4
+#define PIR_PIN D6
+
+const char* ssid = "YOUR_WIFI_NAME";
+const char* password = "YOUR_WIFI_PASSWORD";
+
+const char* mqtt_server = "13.50.238.160";
+const int mqtt_port = 1883;
+const char* mqtt_user = "mqttuser
+const char* mqtt_password = "suryaiot1";
+
+WiFiClient espClient;
+PubSubClient client(espClient);
+
+bool lightState = false;
+unsigned long lastStatusPublish = 0;
+const unsigned long statusInterval = 5000;
+
+String status_topic;
+String cmd_topic;
+
+void publishStatus() {
+  if (!client.connected()) return;
+
+  String json = "{";
+  json += "\"device_id\":\"" + String(device_id) + "\",";
+  json += "\"hardware_id\":\"" + String(hardware_id) + "\",";
+  json += "\"room_id\":\"" + String(room_id) + "\",";
+  json += "\"status\":\"" + String(lightState ? "ON" : "OFF") + "\",";
+  json += "\"online\":true";
+  json += "}";
+
+  client.publish(status_topic.c_str(), json.c_str(), true);
+  Serial.println("Published: " + json);
+}
+
+void callback(char* topic, byte* payload, unsigned int length) {
+  String message = "";
+  for (unsigned int i = 0; i < length; i++) {
+    message += (char)payload[i];
+  }
+  message.trim();
+  message.toUpperCase();
+
+  if (String(topic) == cmd_topic) {
+    if (message == "ON" || message.indexOf("ON") >= 0) {
+      lightState = true;
+      digitalWrite(relay, LOW);
+      Serial.println("Light: ON");
+    } 
+    else if (message == "OFF" || message.indexOf("OFF") >= 0) {
+      lightState = false;
+      digitalWrite(relay, HIGH);
+      Serial.println("Light: OFF");
+    }
+    publishStatus();
+  }
+}
+
+void reconnect() {
+  while (!client.connected()) {
+    Serial.print("Connecting to MQTT...");
+    if (client.connect(device_id, mqtt_user, mqtt_password)) {
+      Serial.println("Connected");
+      client.subscribe(cmd_topic.c_str());
+      publishStatus();
+    } else {
+      Serial.print("Failed, rc=");
+      Serial.println(client.state());
+      delay(2000);
+    }
+  }
+}
+
+void setup() {
+  Serial.begin(115200);
+
+  pinMode(relay, OUTPUT);
+  digitalWrite(relay, HIGH);   // OFF initially (Active LOW)
+
+  // Topics with REAL IDs
+  status_topic = "smartschool/" + String(building_id) + "/" + String(floor_id) + "/" + String(room_id) + "/" + String(device_id) + "/status";
+  cmd_topic    = "smartschool/" + String(building_id) + "/" + String(floor_id) + "/" + String(room_id) + "/" + String(device_id) + "/cmd";
+
+  Serial.println("Status Topic: " + status_topic);
+  Serial.println("Cmd Topic: " + cmd_topic);
+
+  WiFi.begin(ssid, password);
+  Serial.print("Connecting to WiFi");
+  while (WiFi.status() != WL_CONNECTED) {
+    delay(500);
+    Serial.print(".");
+  }
+  Serial.println("\nWiFi Connected");
+  Serial.print("IP: ");
+  Serial.println(WiFi.localIP());
+
+  client.setServer(mqtt_server, mqtt_port);
+  client.setCallback(callback);
+}
+
+void loop() {
+  if (!client.connected()) {
+    reconnect();
+  }
+  client.loop();
+
+  // Har 5 second mein status publish
+  if (millis() - lastStatusPublish >= statusInterval) {
+    publishStatus();
+    lastStatusPublish = millis();
+  }
+}
