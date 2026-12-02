@@ -15,7 +15,7 @@ MQTT_PASSWORD = "suryaiot1"
 
 
 def get_cmd_topic(device: dict) -> str:
-    """Real building_id, floor_id, room_id se topic banata hai"""
+    
     device_id = device.get("device_id")
     if not device_id:
         raise HTTPException(status_code=400, detail="device_id missing")
@@ -60,7 +60,6 @@ def create_device(device_data):
     device_dict["device_id"] = id_generate()
     device_dict["created_at"] = datetime.now(UTC)
 
-    # Real building_id aur floor_id save karo (Room se)
     room_id = device_dict.get("room_id")
     if room_id:
         room = db.room_collection.find_one({"room_id": room_id}, {"_id": 0})
@@ -71,7 +70,7 @@ def create_device(device_data):
     device_collection.insert_one(device_dict)
     device_id = device_dict["device_id"]
 
-    # Room counts update
+
     device_type = device_dict.get("device_type")
     if room_id and device_type:
         if device_type == "Light":
@@ -99,7 +98,6 @@ def control_device(device_id: str, status: str):
     if not device:
         raise HTTPException(status_code=404, detail="Device not found")
 
-    # MongoDB update
     device_status_collection.update_one(
         {"device_id": device_id},
         {"$set": {
@@ -157,7 +155,6 @@ def delete_device(device_id: str):
     if result.deleted_count == 0:
         raise HTTPException(status_code=404, detail="Device not found")
 
-    # Room counts update
     if room_id and device_type:
         if device_type == "Light":
             total = device_collection.count_documents({"room_id": room_id, "device_type": "Light"})
